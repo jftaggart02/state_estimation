@@ -9,6 +9,13 @@ Vec: TypeAlias = npt.NDArray[np.float64]
 
 
 @dataclass
+class Waypoint:
+    x: float
+    y: float
+    yaw: float
+
+
+@dataclass
 class ImmResult:
     """Dataclass to hold the results of the IMM update.
 

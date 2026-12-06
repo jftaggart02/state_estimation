@@ -44,7 +44,6 @@ def run_imm_simulation(
     validate_array_shape(mode_transition_probs, [r, r], "mode_transition_probs")
 
     dummy_state = trajectory_func(0)
-    validate_array_shape(dummy_state, [n], "trajectory_func output")
     dummy_measurement = measurement_func(dummy_state)
     validate_array_shape(dummy_measurement, [m], "measurement_func output")
 
