@@ -165,7 +165,7 @@ def kalman_filter_update(
     # Measurement update
     innovation = measurement - measurement_matrix @ predicted_state
     innovation_covariance = measurement_matrix @ predicted_covariance @ measurement_matrix.T + measurement_covariance
-    kalman_gain = predicted_covariance @ measurement_matrix.T @ np.linalg.inv(innovation_covariance)
+    kalman_gain = np.linalg.solve(innovation_covariance.T, (predicted_covariance @ measurement_matrix.T).T).T
     updated_state = predicted_state + kalman_gain @ innovation
     I = np.eye(n)
     updated_covariance = (I - kalman_gain @ measurement_matrix) @ predicted_covariance @ (
