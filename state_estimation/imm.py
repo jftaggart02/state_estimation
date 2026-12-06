@@ -9,21 +9,7 @@ import numpy as np
 from scipy.stats import multivariate_normal
 
 from state_estimation.types import Vec, ImmResult
-
-
-def _validate_array_shape(array: Vec, desired_dim: list[int], label: str = "array") -> None:
-    """Validate the dimensions of a numpy array.
-
-    Args:
-        array (Vec): The array to validate.
-        desired_dim (list[int]): The desired dimensions of the array.
-        label (str, optional): A label for the array. Defaults to "array".
-
-    Raises:
-        ValueError: If the dimensions of the array do not match the desired dimensions.
-    """
-    if array.shape != tuple(desired_dim):
-        raise ValueError(f"Invalid shape for {label}! Got {array.shape}, expected {tuple(desired_dim)}")
+from state_estimation.utils import validate_array_shape
 
 
 def compute_mixing_probabilities(
@@ -42,7 +28,7 @@ def compute_mixing_probabilities(
     """
     # Input validation
     r = previous_model_probs.shape[0]
-    _validate_array_shape(mode_transition_probs, [r, r], "mode transition probability matrix")
+    validate_array_shape(mode_transition_probs, [r, r], "mode transition probability matrix")
 
     # Compute normalization factors for each model
     normalization_factors = np.zeros(r)
@@ -76,8 +62,8 @@ def compute_mixed_initial_conditions(
     """
     # Input validation
     n, r = initial_states.shape
-    _validate_array_shape(initial_covariances, [n, n, r], "initial covariances")
-    _validate_array_shape(mixing_probs, [r, r], "mixing probabilities")
+    validate_array_shape(initial_covariances, [n, n, r], "initial covariances")
+    validate_array_shape(mixing_probs, [r, r], "mixing probabilities")
 
     # Computed mixed initial states
     mixed_initial_states = np.zeros((n, r))
@@ -127,13 +113,13 @@ def kalman_filter_update(
     # Input validation
     n = state_transition_matrix.shape[0]
     m = measurement_matrix.shape[0]
-    _validate_array_shape(state_transition_matrix, [n, n], "state transition matrix")
-    _validate_array_shape(process_noise_covariance, [n, n], "process noise covariance")
-    _validate_array_shape(measurement_matrix, [m, n], "measurement matrix")
-    _validate_array_shape(measurement_covariance, [m, m], "measurement covariance")
-    _validate_array_shape(measurement, [m], "measurement")
-    _validate_array_shape(initial_state, [n], "initial state")
-    _validate_array_shape(initial_covariance, [n, n], "initial covariance")
+    validate_array_shape(state_transition_matrix, [n, n], "state transition matrix")
+    validate_array_shape(process_noise_covariance, [n, n], "process noise covariance")
+    validate_array_shape(measurement_matrix, [m, n], "measurement matrix")
+    validate_array_shape(measurement_covariance, [m, m], "measurement covariance")
+    validate_array_shape(measurement, [m], "measurement")
+    validate_array_shape(initial_state, [n], "initial state")
+    validate_array_shape(initial_covariance, [n, n], "initial covariance")
 
     # State prediction
     predicted_state = state_transition_matrix @ initial_state
@@ -168,8 +154,8 @@ def update_model_probabilities(previous_model_probs: Vec, mode_transition_probs:
     """
     # Input validation
     r = previous_model_probs.shape[0]
-    _validate_array_shape(mode_transition_probs, [r, r], "mode transition probability matrix")
-    _validate_array_shape(likelihoods, [r], "likelihoods")
+    validate_array_shape(mode_transition_probs, [r, r], "mode transition probability matrix")
+    validate_array_shape(likelihoods, [r], "likelihoods")
 
     # Calculate normalization factors for each model
     normalization_factors = np.zeros(r)
@@ -196,8 +182,8 @@ def combine_state_estimates(state_estimates: Vec, covariances: Vec, model_probs:
     """
     # Input validation
     n, r = state_estimates.shape
-    _validate_array_shape(covariances, [n, n, r], "covariances")
-    _validate_array_shape(model_probs, [r], "model probabilities")
+    validate_array_shape(covariances, [n, n, r], "covariances")
+    validate_array_shape(model_probs, [r], "model probabilities")
 
     # Compute combined state estimate
     combined_state_estimate = np.zeros(n)
@@ -248,14 +234,14 @@ def imm_update(
     # Input validation
     n, r = initial_states.shape
     (m,) = measurement.shape
-    _validate_array_shape(initial_covariances, [n, n, r], "initial covariances")
-    _validate_array_shape(mode_transition_probs, [r, r], "mode transition probabilities")
-    _validate_array_shape(previous_model_probs, [r], "previous model probabilities")
-    _validate_array_shape(measurement, [m], "measurement")
-    _validate_array_shape(state_transition_matrices, [n, n, r], "state transition matrices")
-    _validate_array_shape(process_noise_covariances, [n, n, r], "process noise covariances")
-    _validate_array_shape(measurement_matrices, [m, n, r], "measurement matrices")
-    _validate_array_shape(measurement_covariances, [m, m, r], "measurement covariances")
+    validate_array_shape(initial_covariances, [n, n, r], "initial covariances")
+    validate_array_shape(mode_transition_probs, [r, r], "mode transition probabilities")
+    validate_array_shape(previous_model_probs, [r], "previous model probabilities")
+    validate_array_shape(measurement, [m], "measurement")
+    validate_array_shape(state_transition_matrices, [n, n, r], "state transition matrices")
+    validate_array_shape(process_noise_covariances, [n, n, r], "process noise covariances")
+    validate_array_shape(measurement_matrices, [m, n, r], "measurement matrices")
+    validate_array_shape(measurement_covariances, [m, m, r], "measurement covariances")
 
     # Step 1: Compute mixing probabilities
     mixing_probs = compute_mixing_probabilities(previous_model_probs, mode_transition_probs)
