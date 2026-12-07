@@ -3,7 +3,7 @@ import numpy as np
 from state_estimation.types import Waypoint
 from state_estimation.models import compute_ca_model, compute_cv_model, compute_ct_model, compute_position_measurement_model, estimate_turn_rate
 from state_estimation.imm import imm_update
-from state_estimation.trajectory import create_dubins_trajectory_func
+from state_estimation.trajectory import create_dubins_trajectory
 
 
 def demo_imm_sim() -> None:
@@ -34,8 +34,7 @@ def demo_imm_sim() -> None:
         initial_states[:, i] = np.zeros((n,))
     initial_covariances = np.zeros((n, n, r)) 
     for i in range(r):
-        initial_covariances[:, :, i] = np.zeros((n, n))
-        # initial_covariances[:, :, i] = np.eye(n)
+        initial_covariances[:, :, i] = np.eye(n)
     initial_model_probs = np.array([1/3, 1/3, 1/3])  # Initial model probabilities (3,)
 
     # Mode transition probabilities
@@ -48,7 +47,7 @@ def demo_imm_sim() -> None:
     measurement_stddev = 0.5
 
     # Generate a trajectory for the vehicle
-    trajectory = create_dubins_trajectory_func(waypoints, radius, speed, timestep)
+    trajectory = create_dubins_trajectory(waypoints, radius, speed, timestep)
 
     # Compute time-invariant models once and reuse them for each timestep
     F_CV, Q_CV = compute_cv_model(timestep=timestep, spectral_density=spectral_density_cv)
@@ -67,10 +66,10 @@ def demo_imm_sim() -> None:
     current_model_probs = initial_model_probs
 
     # Recursively get measurements and perform IMM updates
-    for k in range(num_timesteps):
+    for k in range(1, num_timesteps):
         # Get the true state and measurement at this timestep
         true_state = trajectory(k)
-        measurement = H@true_state + rng.multivariate_normal(mean=np.zeros(R.shape[0]), cov=R)
+        measurement = (H@true_state).flatten() + rng.multivariate_normal(mean=np.zeros(R.shape[0]), cov=R)
 
         # Store the true state and measurement
         true_states[:, k] = true_state.flatten()
@@ -90,10 +89,7 @@ def demo_imm_sim() -> None:
                 Q = Q_CA
             else:
                 # For the coordinated turn model, the state transition matrix depends on estimated turn rate
-                if k == 0:
-                    turn_rate = 0.0
-                else:
-                    turn_rate = estimate_turn_rate(state_estimate=state_estimates[:, k-1])
+                turn_rate = estimate_turn_rate(state_estimate=state_estimates[:, k-1])
                 F, Q = compute_ct_model(turn_rate_rad=turn_rate, timestep=timestep, spectral_density=spectral_density_ct)
             state_transition_matrices[:, :, i] = F
             process_noise_covariances[:, :, i] = Q
@@ -119,3 +115,7 @@ def demo_imm_sim() -> None:
         # Store the combined state estimate and covariance
         state_estimates[:, k] = imm_result.combined_state.flatten()
         covariances[:, :, k] = imm_result.combined_covariance
+
+
+if __name__ == "__main__":
+    demo_imm_sim()

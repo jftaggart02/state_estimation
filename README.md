@@ -8,12 +8,12 @@ Clone the repo.
 git clone https://github.com/jftaggart02/state_estimation.git
 ```
 
-Create a virtual environment and install dependencies.
+Create a virtual environment and install the package and its dependencies.
 ```bash
 cd state_estimation
 python -m venv .venv
 . .venv/bin/activate
-pip install -r requirements.txt
+pip install .
 ```
 
 ## Demo

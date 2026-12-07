@@ -141,7 +141,7 @@ def compute_ct_model(turn_rate_rad: float, timestep: float, spectral_density: fl
         stm (Vec): A 6x6 matrix representing the state transition matrix
         pnc (Vec): A 6x6 matrix representing the process noise covariance
     """
-    if turn_rate_rad < EPSILON:
+    if abs(turn_rate_rad) < EPSILON:
         # If turn rate is zero, fall back to the constant acceleration model
         return compute_ca_model(timestep=timestep, spectral_density=spectral_density)
 
