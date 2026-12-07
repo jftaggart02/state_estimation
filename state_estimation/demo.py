@@ -1,100 +1,121 @@
-from itertools import pairwise
-
 import numpy as np
 
-from state_estimation.sim import run_imm_simulation
-from state_estimation.types import Waypoint, Vec, TrajectoryFunc, MeasurementFunc, ModelFunc
-from state_estimation.dubins import plan_dubins_path
-
-
-def plan_dubins_path_through_waypoints(waypoints: list[Waypoint], radius: float, speed: float, timestep: float) -> Vec:
-    """Plan a dubins path through a sequence of waypoints.
-    
-    Args:
-        waypoints (list[Waypoint]): A list of waypoints to pass through.
-        radius (float): The minimum turning radius of the vehicle.
-        speed (float): The speed of the vehicle.
-        timestep (float): The time interval between each point in the path.
-
-    Returns:
-        Vec: (3 x N) matrix of states along the path. Each column contains the state [x, y, yaw] at a given timestep. N is the total number of timesteps in the path.
-    """
-
-    curvature = 1.0 / radius
-    step_size = speed * timestep  # step size in meters per timestep
-
-    # Plan the Dubins path through each pair of waypoints and concatenate the results
-    path_states = []
-    for p1, p2 in pairwise(waypoints):
-        x_list, y_list, yaw_list, _, _ = plan_dubins_path(
-            s_x=p1.x,
-            s_y=p1.y,
-            s_yaw=p1.yaw,
-            g_x=p2.x,
-            g_y=p2.y,
-            g_yaw=p2.yaw,
-            curvature=curvature,
-            step_size=step_size,
-        )
-        for x, y, yaw in zip(x_list, y_list, yaw_list):
-            path_states.append([x, y, yaw])
-
-    return np.array(path_states).T
-
-
-def create_dubins_trajectory_func(waypoints: list[Waypoint], radius: float, speed: float, timestep: float) -> TrajectoryFunc:
-    """Create a trajectory function that returns the state at a given timestep along a Dubins path through the specified waypoints.
-
-    Args:
-        waypoints (list[Waypoint]): A list of waypoints to pass through.
-        radius (float): The minimum turning radius of the vehicle.
-        speed (float): The speed of the vehicle.
-        timestep (float): The time interval between each point in the path.
-
-    Returns:
-        TrajectoryFunc: A function that takes a timestep index and returns the state [x, y, yaw] at that timestep.
-    """
-
-    path_states = plan_dubins_path_through_waypoints(waypoints, radius, speed, timestep)
-
-    def trajectory_func(t: int) -> Vec:
-        if t < 0 or t >= path_states.shape[1]:
-            raise ValueError(f"Timestep {t} is out of bounds for the trajectory with {path_states.shape[1]} timesteps.")
-        return path_states[:, t]
-
-    return trajectory_func
-
-
-def create_measurement_func(measurement_matrix: Vec, measurement_noise_covariance: Vec) -> MeasurementFunc:
-    """Create a measurement function that maps a state to a measurement.
-
-    Args:
-        measurement_matrix (Vec): The measurement matrix (m x n).
-        measurement_noise_covariance (Vec): The measurement noise covariance matrix (m x m).
-
-    Returns:
-        MeasurementFunc: A function that takes a state and returns a measurement.
-    """
-
-    def measurement_func(state: Vec) -> Vec:
-        mean_measurement = measurement_matrix @ state
-        noise = np.random.multivariate_normal(mean=np.zeros(measurement_noise_covariance.shape[0]), cov=measurement_noise_covariance)
-        return mean_measurement + noise
-
-    return measurement_func
+from state_estimation.types import Waypoint
+from state_estimation.models import compute_ca_model, compute_cv_model, compute_ct_model, compute_position_measurement_model, estimate_turn_rate
+from state_estimation.imm import imm_update
+from state_estimation.trajectory import create_dubins_trajectory_func
 
 
 def demo_imm_sim() -> None:
 
     rng = np.random.default_rng(seed=42)
 
-    # Create Dubins trajectory function
+    # Matrix Dimensions
+    n = 6  # State
+    m = 2  # Measurement
+    r = 3  # Number of models
+
+    # Sim parameters
+    timestep=0.1
+    num_timesteps = 100
+
+    # Dubins trajectory parameters
     waypoints = [
         Waypoint(x=0.0, y=0.0, yaw=0.0),
         Waypoint(x=10.0, y=10.0, yaw=np.pi / 4),
         Waypoint(x=20.0, y=0.0, yaw=0.0),
     ]
-    RADIUS=1.0
-    SPEED=1.0
-    TIMESTEP=0.1
-    trajectory_func = create_dubins_trajectory_func(waypoints, RADIUS, SPEED, TIMESTEP)
+    radius=1.0
+    speed=1.0
+
+    # Initial Conditions
+    initial_states = np.zeros((n, r))
+    for i in range(r):
+        initial_states[:, i] = np.zeros((n,))
+    initial_covariances = np.zeros((n, n, r)) 
+    for i in range(r):
+        initial_covariances[:, :, i] = np.zeros((n, n))
+        # initial_covariances[:, :, i] = np.eye(n)
+    initial_model_probs = np.array([1/3, 1/3, 1/3])  # Initial model probabilities (3,)
+
+    # Mode transition probabilities
+    mode_transition_probs = np.array([[0.9, 0.05, 0.05], [0.05, 0.9, 0.05], [0.05, 0.05, 0.9]])  # Mode transition probabilities (3 x 3)
+
+    # Model parameters
+    spectral_density_cv = 0.1
+    spectral_density_ca = 0.1
+    spectral_density_ct = 0.1
+    measurement_stddev = 0.5
+
+    # Generate a trajectory for the vehicle
+    trajectory = create_dubins_trajectory_func(waypoints, radius, speed, timestep)
+
+    # Compute time-invariant models once and reuse them for each timestep
+    F_CV, Q_CV = compute_cv_model(timestep=timestep, spectral_density=spectral_density_cv)
+    F_CA, Q_CA = compute_ca_model(timestep=timestep, spectral_density=spectral_density_ca)
+    H, R = compute_position_measurement_model(std_dev=measurement_stddev)
+
+    # Initialize arrays to hold results
+    state_estimates = np.zeros((n, num_timesteps))
+    covariances = np.zeros((n, n, num_timesteps))
+    measurements = np.zeros((m, num_timesteps))
+    true_states = np.zeros((n, num_timesteps))
+
+    # Set initial values
+    current_states = initial_states
+    current_covariances = initial_covariances
+    current_model_probs = initial_model_probs
+
+    # Recursively get measurements and perform IMM updates
+    for k in range(num_timesteps):
+        # Get the true state and measurement at this timestep
+        true_state = trajectory(k)
+        measurement = H@true_state + rng.multivariate_normal(mean=np.zeros(R.shape[0]), cov=R)
+
+        # Store the true state and measurement
+        true_states[:, k] = true_state.flatten()
+        measurements[:, k] = measurement.flatten()
+
+        # Get the model matrices for this timestep
+        state_transition_matrices = np.zeros((n, n, r))
+        process_noise_covariances = np.zeros((n, n, r))
+        measurement_matrices = np.zeros((m, n, r))
+        measurement_covariances = np.zeros((m, m, r))
+        for i in range(r):
+            if i == 0:
+                F = F_CV
+                Q = Q_CV
+            elif i == 1:
+                F = F_CA
+                Q = Q_CA
+            else:
+                # For the coordinated turn model, the state transition matrix depends on estimated turn rate
+                if k == 0:
+                    turn_rate = 0.0
+                else:
+                    turn_rate = estimate_turn_rate(state_estimate=state_estimates[:, k-1])
+                F, Q = compute_ct_model(turn_rate_rad=turn_rate, timestep=timestep, spectral_density=spectral_density_ct)
+            state_transition_matrices[:, :, i] = F
+            process_noise_covariances[:, :, i] = Q
+            measurement_matrices[:, :, i] = H
+            measurement_covariances[:, :, i] = R
+
+        # Perform the IMM update
+        imm_result = imm_update(
+            current_states,
+            current_covariances,
+            mode_transition_probs,
+            current_model_probs,
+            measurement,
+            state_transition_matrices,
+            process_noise_covariances,
+            measurement_matrices,
+            measurement_covariances
+        )
+        current_states = imm_result.states
+        current_covariances = imm_result.covariances
+        current_model_probs = imm_result.model_probabilities
+
+        # Store the combined state estimate and covariance
+        state_estimates[:, k] = imm_result.combined_state.flatten()
+        covariances[:, :, k] = imm_result.combined_covariance
